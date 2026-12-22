@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { RuleType, UserRole } from '@prisma/client';
+import { Prisma, RuleType, UserRole } from '@prisma/client';
 import {
   CERTIFICATE_DEFAULT_NDT_ROWS,
   CERTIFICATE_DEFAULT_REMARK,
@@ -28,6 +28,7 @@ type CompanyTcConfigPayload = {
 };
 
 type CustomerTcData = {
+  issuedTc?: { number: string; issueDate: Date } | null;
   batch: {
     id: string;
     batchNumber: string;
@@ -114,6 +115,27 @@ export class QcTestsService {
     private readonly prisma: PrismaService,
     private readonly ruleEngine: RuleEngineService,
   ) {}
+
+  // Sales requires every applicable rule and each required sub-field, not merely
+  // the absence of a FAIL result on a partially saved QC record.
+  async salesItemEligibility(db: PrismaService | Prisma.TransactionClient, batch: { id: string; grade: string; gradeId: string }, item: any) {
+    const record = item.qcTests[0];
+    if (!(item.qty > 0) || !record || record.status !== 'PASS' || !record.tests.length || record.tests.some((r: any) => !['PASS', 'N/A'].includes(r.status))) return false;
+    const batchTests = await db.batchTest.findMany({ where: { batchId: batch.id }, include: { test: { include: { category: true, parameters: { include: { defaultCriteria: true, ruleDefinition: true } } } } } });
+    const rules: any[] = this.buildApplicableRules(batchTests, { ...item, grade: batch.grade || batch.gradeId });
+    if (!rules.length) return false;
+    return rules.every(rule => {
+      const results = record.tests.filter((r: any) => r.ruleId === rule.id);
+      const definition = rule.parameter?.ruleDefinition;
+      const config = definition?.ruleConfig ?? {};
+      if (definition?.ruleType === RuleType.GENERIC_CONDITION) return (config.fields ?? []).length > 0 && config.fields.every((f: any) => results.some((r: any) => r.fieldKey === f.name && r.status === 'PASS'));
+      if (definition?.ruleType === RuleType.MECHANICAL_PROPERTIES) {
+        const hard = String(item.condition).toLowerCase().replace(/[^a-z]/g, '') === 'harddrawn';
+        return ['tensile', ...(!hard ? ['elongation'] : []), ...(config.flatteningRequired ? ['flattening'] : []), ...(config.driftRequired ? ['drift'] : [])].every(key => results.some((r: any) => r.fieldKey === key && r.status === 'PASS'));
+      }
+      return results.some((r: any) => r.status === 'PASS' || (r.status === 'N/A' && definition?.ruleType === RuleType.TEXT_NUMERIC && /residue|resuide|evaporation/i.test(`${rule.name} ${config.statement ?? ''}`)));
+    });
+  }
 
   async create(user: JwtUser, dto: CreateQCTestDto) {
     const batch = await this.prisma.batch.findFirst({
@@ -711,6 +733,7 @@ export class QcTestsService {
     });
 
     return {
+      issuedTc: await this.prisma.issuedTc.findUnique({ where: { customerId: qcTest.customer.id }, select: { number: true, issueDate: true } }),
       id: qcTest.id,
       status: qcTest.status,
       createdAt: qcTest.createdAt,
@@ -904,6 +927,7 @@ export class QcTestsService {
     });
 
     return {
+      issuedTc: await this.prisma.issuedTc.findUnique({ where: { customerId }, select: { number: true, issueDate: true } }),
       batch: {
         id: batch.id,
         batchNumber: batch.batchNumber,
@@ -1092,13 +1116,7 @@ export class QcTestsService {
         observed: row.observed,
         result: row.result,
       }));
-    mechanicalRows.push({
-      sr: mechanicalRows.length + 1,
-      test: 'Hardness Test',
-      required: 'N/A',
-      observed: this.formatCertificateValue(this.getCertificateHardnessValue(item)),
-      result: 'PASS',
-    });
+
 
     const ndtRows = rows
       .filter((row) =>
@@ -1243,7 +1261,7 @@ export class QcTestsService {
     });
 
     return [...grouped.values()]
-      .filter((row) => row.observed !== '-')
+      .filter((row) => row.observed !== '-' && !/^(?:silver|ag)(?:(?:min|max)\d*)?$/.test(this.normalizeCertificateKey(row.element)))
       .map((row, index) => ({
         sr: index + 1,
         element: row.element,
@@ -1297,7 +1315,9 @@ export class QcTestsService {
           categoryName,
           ruleType,
           test: entry.label,
-          required: result?.status === 'N/A' ? 'N/A' : this.getCertificateSpecText(rule, result, entry.label),
+          required: result?.status === 'N/A' ? 'N/A' : entry.key === 'tensile'
+            ? this.getCertificateSpecText({ ...rule, spec: { ...rule.spec, max: null }, max: null }, { min: result?.min ?? null, max: null }, entry.label)
+            : this.getCertificateSpecText(rule, result, entry.label),
           observed:
             result?.status === 'N/A' ? 'N/A' : entry.key === 'flattening' || entry.key === 'drift'
               ? Number(result?.observed) === 1
@@ -1530,17 +1550,6 @@ export class QcTestsService {
       .replace(/[^a-z0-9]/g, '');
 
     return ['of', 'cuof', 'ofc', 'cuofc'].includes(normalized);
-  }
-
-  private getCertificateHardnessValue(item: {
-    od: number;
-    wt: number;
-    length: number;
-    condition: string;
-  }) {
-    const seedSource = `${item.od}|${item.wt}|${item.length}|${item.condition ?? ''}`;
-    const seed = seedSource.split('').reduce((total, char) => total + char.charCodeAt(0), 0);
-    return seed % 131;
   }
 
   private isMetallurgicalCertificateRow(

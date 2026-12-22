@@ -27,6 +27,7 @@ import type {
 const PDFDocument = require('pdfkit');
 
 type PdfQcData = {
+  issuedTc?: { number: string; issueDate: Date } | null;
   status: string;
   batch: {
     batchNumber: string;
@@ -55,6 +56,7 @@ type PdfQcData = {
 };
 
 type PdfCustomerTcData = {
+  issuedTc?: { number: string; issueDate: Date } | null;
   batch: {
     batchNumber: string;
     grade?: string;
@@ -108,6 +110,7 @@ export class PdfService {
     };
 
     this.renderCertificatePage(doc, {
+      issuedTc: qcData.issuedTc,
       batchNumber: qcData.batch.batchNumber,
       grade: qcData.batch.grade || qcData.batch.gradeId || '-',
       tubeType: qcData.batch.tubeType || 'Smooth Copper Tube',
@@ -129,6 +132,7 @@ export class PdfService {
     );
 
     this.renderCertificatePage(doc, {
+      issuedTc: tcData.issuedTc,
       batchNumber: tcData.batch.batchNumber,
       grade: tcData.batch.grade || tcData.batch.gradeId || '-',
       tubeType: tcData.batch.tubeType || 'Smooth Copper Tube',
@@ -162,6 +166,7 @@ export class PdfService {
   private renderCertificatePage(
     doc: InstanceType<typeof PDFDocument>,
     data: {
+      issuedTc?: { number: string; issueDate: Date } | null;
       batchNumber: string;
       grade: string;
       tubeType: string;
@@ -314,35 +319,35 @@ export class PdfService {
   private renderTopInfoGrid(
     doc: InstanceType<typeof PDFDocument>,
     data: {
+      issuedTc?: { number: string; issueDate: Date } | null;
       batchNumber: string;
       grade: string;
       tubeType: string;
       customer: string;
     },
   ) {
-    const cols = [68, 132, 54, 96, 72, this.contentWidth - 422];
-    const y = doc.y;
-    const rowGap = this.compactCertificate ? 9 : 14;
-    const rowHeight = this.compactCertificate ? 8 : 12;
-
-    this.drawRow(doc, y, ['TC NO', `QC-${data.batchNumber}`, 'DATE', new Date().toLocaleDateString(), 'BATCH NO.', data.batchNumber], cols, {
-      fontSize: this.compactCertificate ? 5.9 : 6.2,
-      boldCells: [0, 2, 4],
-      fillCells: [0, 2, 4],
-      rowHeight,
+    const cols = [72, 230, 65, 100, 72, this.contentWidth - 539];
+    const fontSize = this.compactCertificate ? 6.2 : 7;
+    const rows = [
+      ['TC NO', data.issuedTc?.number || `QC-${data.batchNumber} (PREVIEW)`, 'DATE', data.issuedTc ? data.issuedTc.issueDate.toISOString().slice(0, 10) : 'NOT ISSUED', 'BATCH NO.', data.batchNumber],
+      ['M/S.', data.customer || '-', 'PO NO.', '', 'INVOICE NO.', ''],
+      ['SPECIFICATION', 'IS 10773:2025', 'GRADE', data.grade || '-', 'PRODUCT', data.tubeType || 'Smooth Copper Tube'],
+    ];
+    let y = doc.y;
+    rows.forEach((cells) => {
+      const textHeights = cells.map((cell, index) => {
+        doc.font(index % 2 === 0 ? 'Helvetica-Bold' : 'Helvetica').fontSize(fontSize);
+        return doc.heightOfString(cell, { width: cols[index] - 4 });
+      });
+      const height = Math.max(this.compactCertificate ? 13 : 18, ...textHeights.map((height) => height + 6));
+      this.drawTallRow(doc, y, cells, cols, height, {
+        fontSize,
+        boldCells: [0, 2, 4],
+        alignments: cells.map(() => 'left'),
+      });
+      y += height;
     });
-    this.drawRow(doc, y + rowGap, ['M/S.', data.customer || '-', 'P.O. / INV.', '-', 'PRODUCT', data.tubeType || 'Smooth Copper Tube'], cols, {
-      fontSize: this.compactCertificate ? 5.9 : 6.2,
-      boldCells: [0, 2, 4],
-      rowHeight,
-    });
-    this.drawRow(doc, y + rowGap * 2, ['SPECIFICATION', 'IS 10773:2025', 'GRADE', data.grade || '-', '', ''], cols, {
-      fontSize: this.compactCertificate ? 5.9 : 6.2,
-      boldCells: [0, 2],
-      rowHeight,
-    });
-
-    doc.y = y + rowGap * 2 + rowHeight + (this.compactCertificate ? 1 : 20);
+    doc.y = y + (this.compactCertificate ? 3 : 12);
   }
 
   private renderCompactChemicalAndSizeReference(

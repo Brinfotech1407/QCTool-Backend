@@ -20,6 +20,7 @@ import type {
 } from '../certificate/certificate.types';
 
 type ExcelQcData = {
+  issuedTc?: { number: string; issueDate: Date } | null;
   id: string;
   status?: string;
   batch: {
@@ -49,6 +50,7 @@ type ExcelQcData = {
 };
 
 type ExcelCustomerTcData = {
+  issuedTc?: { number: string; issueDate: Date } | null;
   batch: {
     batchNumber: string;
     grade?: string;
@@ -96,6 +98,7 @@ export class ExcelService {
 
     this.configureSheet(sheet);
     this.renderCertificateSheet(sheet, {
+      issuedTc: qcData.issuedTc,
       batchNumber: qcData.batch.batchNumber,
       grade: qcData.batch.grade || qcData.batch.gradeId || '-',
       tubeType: qcData.batch.tubeType || 'Smooth Copper Tube',
@@ -126,6 +129,7 @@ export class ExcelService {
 
     this.configureSheet(sheet);
     this.renderCertificateSheet(sheet, {
+      issuedTc: tcData.issuedTc,
       batchNumber: tcData.batch.batchNumber,
       grade: tcData.batch.grade || tcData.batch.gradeId || '-',
       tubeType: tcData.batch.tubeType || 'Smooth Copper Tube',
@@ -183,6 +187,7 @@ export class ExcelService {
   private renderCertificateSheet(
     sheet: Worksheet,
     data: {
+      issuedTc?: { number: string; issueDate: Date } | null;
       batchNumber: string;
       grade: string;
       tubeType: string;
@@ -306,21 +311,20 @@ export class ExcelService {
   private renderInfoGrid(
     sheet: Worksheet,
     row: number,
-    data: { batchNumber: string; grade: string; tubeType: string; customer: string },
+    data: { issuedTc?: { number: string; issueDate: Date } | null; batchNumber: string; grade: string; tubeType: string; customer: string },
   ) {
     const rows = [
-      ['TC NO', `QC-${data.batchNumber}`, 'DATE', new Date().toLocaleDateString(), 'BATCH NO.', data.batchNumber],
-      ['M/S.', data.customer || '-', 'P.O. / INV.', '-', 'PRODUCT TYPE', data.tubeType || 'Smooth Copper Tube'],
-      ['PRODUCT', data.tubeType || 'Smooth Copper Tube', '', '', '', ''],
-      ['SPECIFICATION', 'IS 10773:2025', 'GRADE', data.grade || '-', '', ''],
+      ['TC NO', data.issuedTc?.number || `QC-${data.batchNumber} (PREVIEW)`, 'DATE', data.issuedTc ? data.issuedTc.issueDate.toISOString().slice(0, 10) : 'NOT ISSUED', 'BATCH NO.', data.batchNumber],
+      ['M/S.', data.customer || '-', 'PO NO.', '', 'INVOICE NO.', ''],
+      ['SPECIFICATION', 'IS 10773:2025', 'GRADE', data.grade || '-', 'PRODUCT', data.tubeType || 'Smooth Copper Tube'],
     ];
 
     rows.forEach((values, index) => {
       const currentRow = row + index;
-      this.writeGridRow(sheet, currentRow, values, [1, 2, 7, 8, 10, 11], [1, 6, 7, 9, 10, 12], index === 2 ? 24 : 18);
-      if (index === 2) {
-        sheet.getCell(`B${currentRow}`).alignment = { vertical: 'middle', horizontal: 'left', wrapText: true };
-      }
+      this.writeGridRow(sheet, currentRow, values, [1, 3, 8, 10, 13, 15], [2, 7, 9, 12, 14, 18], 30);
+      [1, 3, 8, 10, 13, 15].forEach((column) => {
+        sheet.getCell(currentRow, column).alignment = { vertical: 'middle', horizontal: 'left', wrapText: true };
+      });
     });
 
     return row + 5;
