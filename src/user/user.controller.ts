@@ -49,6 +49,6 @@ export class UserController {
 
   @Post('bootstrap-platform-admin')
   createFirstPlatformAdmin(@Body() body: CreateUserDto) {
-    return this.userService.create(body);
+    return this.userService.createFirstPlatformAdmin(body);
   }
 }
