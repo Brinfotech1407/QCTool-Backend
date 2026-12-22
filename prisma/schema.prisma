@@ -162,6 +162,7 @@ model BatchCustomer {
   batch Batch @relation(fields: [batchId], references: [id], onDelete: Cascade)
   items BatchItem[]
   qcTests QCTest[]
+  issuedTc IssuedTc?
 
   @@index([batchId])
 }
@@ -178,8 +179,107 @@ model BatchItem {
   condition String
   length    Float
   qcTests   QCTest[]
+  salesStock SalesStock?
+  salesAllocations SalesAllocation[]
+  tcItems IssuedTcItem[]
 
   @@index([customerId])
+}
+
+// Finished goods remain separate from the inward HIT stock ledger.
+model SalesStock {
+  itemId String @id
+  item BatchItem @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  productionKg Decimal @db.Decimal(18, 3)
+  openingSuppliedKg Decimal @db.Decimal(18, 3)
+  initializedById String
+  initializedAt DateTime @default(now())
+  note String
+}
+
+model IssuedTc {
+  id String @id @default(uuid())
+  companyId String
+  customerId String @unique
+  customer BatchCustomer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  number String
+  sequence Int
+  issueDate DateTime @db.Date
+  issuedById String
+  createdAt DateTime @default(now())
+  legacy Boolean @default(false)
+  items IssuedTcItem[]
+  sales SalesEntry[]
+  @@index([companyId, number])
+  @@index([companyId])
+}
+
+model IssuedTcItem {
+  tcId String
+  tc IssuedTc @relation(fields: [tcId], references: [id], onDelete: Restrict)
+  itemId String
+  item BatchItem @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  qcTestId String
+  @@id([tcId, itemId])
+}
+
+model SalesEntry {
+  id String @id @default(uuid())
+  companyId String
+  tcId String
+  tc IssuedTc @relation(fields: [tcId], references: [id], onDelete: Restrict)
+  batchNumber String
+  grade String
+  condition String
+  tcNumber String
+  tcDate DateTime @db.Date
+  billNo String
+  billDate DateTime @db.Date
+  supplyMt Decimal @db.Decimal(18, 3)
+  taxableValue Decimal @db.Decimal(18, 2)
+  partyName String
+  address String?
+  state String?
+  district String?
+  city String?
+  pinCode String?
+  email String?
+  mobile String?
+  status String @default("ACTIVE")
+  version Int @default(1)
+  requestKey String
+  createdById String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  allocations SalesAllocation[]
+  history SalesAudit[]
+  @@unique([companyId, requestKey])
+  @@index([companyId, billDate])
+  @@index([tcId])
+}
+
+model SalesAllocation {
+  id String @id @default(uuid())
+  saleId String
+  sale SalesEntry @relation(fields: [saleId], references: [id], onDelete: Restrict)
+  itemId String
+  item BatchItem @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  quantityKg Decimal @db.Decimal(18, 3)
+  @@unique([saleId, itemId])
+  @@index([itemId])
+}
+
+model SalesAudit {
+  id String @id @default(uuid())
+  saleId String
+  sale SalesEntry @relation(fields: [saleId], references: [id], onDelete: Restrict)
+  action String
+  actorId String
+  reason String
+  before Json?
+  after Json
+  createdAt DateTime @default(now())
+  @@index([saleId, createdAt])
 }
 
 model BatchHit {

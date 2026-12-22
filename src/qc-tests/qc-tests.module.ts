@@ -10,5 +10,6 @@ import { QcTestsService } from './qc-tests.service';
   imports: [PrismaModule, RuleEngineModule],
   controllers: [QcTestsController],
   providers: [QcTestsService, PdfService, ExcelService],
+  exports: [QcTestsService],
 })
 export class QcTestsModule {}

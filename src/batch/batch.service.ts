@@ -117,6 +117,12 @@ export class BatchService {
                     pcs: item.pcs,
                     condition: item.condition,
                     length: item.length,
+                    salesStock: { create: {
+                      productionKg: new Prisma.Decimal(item.qty).toDecimalPlaces(3),
+                      openingSuppliedKg: 0,
+                      initializedById: user.sub,
+                      note: 'New production item: no opening supplies',
+                    } },
                   })),
                 },
               })),
@@ -309,6 +315,9 @@ export class BatchService {
     return this.prisma.$transaction(async (tx) => {
       const transaction = tx as unknown as BatchTransaction;
 
+      // Serialize deletion with TC issuance, which locks this same batch row.
+      await tx.$queryRaw`SELECT id FROM "Batch" WHERE id = ${id} AND "companyId" = ${user.companyId!} FOR UPDATE`;
+
       const batch = await transaction.batch.findFirst({
         where: {
           id,
@@ -322,6 +331,13 @@ export class BatchService {
       if (!batch) {
         throw new NotFoundException('Batch not found');
       }
+
+      const issued = await tx.issuedTc.count({ where: { customer: { batchId: id } } });
+      if (issued) throw new BadRequestException('Batch has an issued TC and cannot be deleted');
+      const historicalSupplies = await tx.salesStock.count({ where: { item: { customer: { batchId: id } }, openingSuppliedKg: { gt: 0 } } });
+      if (historicalSupplies) throw new BadRequestException('Batch has historical supplies and cannot be deleted');
+      // New, unsold items have an empty ledger that can be removed with the batch.
+      await tx.salesStock.deleteMany({ where: { item: { customer: { batchId: id } } } });
 
       for (const batchHit of batch.batchHits ?? []) {
         await transaction.hitEntry.update({
