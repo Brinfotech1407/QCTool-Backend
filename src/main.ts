@@ -14,7 +14,12 @@ async function bootstrap() {
   app.enableCors({
     origin: [
       'http://localhost:5173',
-      'https://qc-tool-frontend.vercel.app'
+      'https://qc-tool-frontend.vercel.app',
+      // Extra allowed origins, comma separated, e.g. https://erp.example.com
+      ...(process.env.CORS_ORIGIN ?? '')
+        .split(',')
+        .map((origin) => origin.trim())
+        .filter(Boolean),
     ],
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
