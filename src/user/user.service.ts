@@ -37,6 +37,35 @@ export class UserService {
     });
   }
 
+  // Reachable without a login, so it only works until the first platform admin exists
+  async createFirstPlatformAdmin(data: CreateUserDto) {
+    if (data.role !== UserRole.PLATFORM_ADMIN || data.companyId) {
+      throw new BadRequestException(
+        'Only a platform admin without a company can be created here',
+      );
+    }
+
+    const hashedPassword = await bcrypt.hash(data.password, 10);
+
+    return this.prisma.$transaction(async (tx) => {
+      // Lock so that simultaneous requests cannot both see "no admin yet"
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(727001)`;
+
+      const existingAdmin = await tx.user.findFirst({
+        where: { role: UserRole.PLATFORM_ADMIN },
+        select: { id: true },
+      });
+
+      if (existingAdmin) {
+        throw new ForbiddenException('A platform admin already exists');
+      }
+
+      return tx.user.create({
+        data: { ...data, password: hashedPassword },
+      });
+    });
+  }
+
   async createQcUserByCompanyAdmin(companyAdminId: string, data: CreateUserDto) {
     const companyAdmin = await this.prisma.user.findUnique({
       where: { id: companyAdminId },
