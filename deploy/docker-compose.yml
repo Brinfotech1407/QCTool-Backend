@@ -1,5 +1,5 @@
-# Copy to /opt/erp/docker-compose.yml (next to QCTool-Backend and QCTool-Frontend)
-name: erp
+# Copy to /opt/qctool/docker-compose.yml (next to QCTool-Backend and QCTool-Frontend)
+name: qctool
 services:
   postgres:
     image: postgres:16
