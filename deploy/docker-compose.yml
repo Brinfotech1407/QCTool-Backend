@@ -1,4 +1,4 @@
-# Copy to /opt/erp/docker-compose.yml (next to QCTool-Backend and the frontend folder)
+# Copy to /opt/erp/docker-compose.yml (next to QCTool-Backend and QCTool-Frontend)
 name: erp
 services:
   postgres:
@@ -29,6 +29,15 @@ services:
         condition: service_healthy
     ports:
       - "127.0.0.1:3000:3000"
+
+  frontend:
+    build:
+      context: ./QCTool-Frontend
+      args:
+        VITE_API_URL: ${VITE_API_URL:?missing in .env}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:80"
 
 volumes:
   pgdata:
